@@ -1,0 +1,60 @@
+name: Convert pchtxt to IPS
+
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: 'pchtxt path (blank = all in input/)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+
+      - name: Build
+        run: |
+          PROJ=$(find src -name '*.csproj' | head -n1)
+          echo "PROJ=$PROJ" >> $GITHUB_ENV
+          dotnet build "$PROJ" -c Release
+
+      - name: Convert
+        env:
+          FILE: ${{ inputs.file }}
+        run: |
+          mkdir -p output
+          shopt -s nullglob
+          if [ -n "$FILE" ]; then
+            FILES=("$FILE")
+          else
+            FILES=(input/*.pchtxt)
+          fi
+          for f in "${FILES[@]}"; do
+            dotnet run --project "$PROJ" -c Release --no-build -- "$f" -o output
+          done
+          ls -la output
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ips
+          path: output/*.ips
+
+      - name: Commit output
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add output
+          git diff --cached --quiet || git commit -m "Add converted IPS"
+          git push
